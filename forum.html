@@ -140,8 +140,6 @@
   </footer>
 
   <!-- supabase stuff -->
-  <script src="https://unpkg.com" defer></script>
-
   <script>
     // =========================================================
     // 1. SIDEBAR TOGGLE & FULL-SCREEN NAME PROMPT
@@ -191,24 +189,22 @@
     updateUserDisplay();
 
         // =========================================================
-    // 2. SUPABASE CONNECTION (Paste your Publishable/Anon key below)
+    // 2. DIRECT SUPABASE REST API (No external CDN needed!)
     // =========================================================
-    const SUPABASE_URL = "https://vkdovqfegalliqzbiqrx.supabase.co";
-    const SUPABASE_ANON_KEY = "sb_publishable_SSLKUTTTNQiLFzJSrpGuOA_TXSZ3_26";
+    const SUPABASE_URL = "https://supabase.co";
+    const SUPABASE_KEY = "PASTE_YOUR_ANON_OR_PUBLISHABLE_KEY_HERE";
+    const REST_ENDPOINT = SUPABASE_URL + "/rest/v1/forum_posts";
 
-    function getSupabaseClient() {
-      try {
-        if (window.supabase && SUPABASE_URL.startsWith("http") && !SUPABASE_ANON_KEY.includes("PASTE_YOUR_")) {
-          return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-        }
-      } catch (err) {
-        console.error("Supabase init error:", err);
-      }
-      return null;
+    function supabaseHeaders(extra) {
+      return Object.assign({
+        "apikey": SUPABASE_KEY,
+        "Authorization": "Bearer " + SUPABASE_KEY,
+        "Content-Type": "application/json"
+      }, extra || {});
     }
 
     // =========================================================
-    // 3. SAMPLE POSTS + INSTANT LOCAL CACHE + CLOUD SYNC
+    // 3. SAMPLE POSTS + CACHE + DIRECT CLOUD SYNC
     // =========================================================
     const starterPosts = [
       {
@@ -273,29 +269,24 @@
 
     async function loadPosts() {
       renderForum();
-
-      const db = getSupabaseClient();
-      if (!db) return;
+      if (SUPABASE_KEY.includes("PASTE_YOUR_")) return;
 
       try {
-        const fetchPromise = db
-          .from("forum_posts")
-          .select("*")
-          .order("created_at", { ascending: false });
-
-        const timeoutPromise = new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("Supabase timeout")), 8000)
-        );
-
-        const { data, error } = await Promise.race([fetchPromise, timeoutPromise]);
-
-        if (!error && data && data.length > 0) {
+        const res = await fetch(REST_ENDPOINT + "?select=*&order=created_at.desc", {
+          headers: supabaseHeaders()
+        });
+        if (!res.ok) {
+          console.error("Supabase GET error:", res.status, await res.text());
+          return;
+        }
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
           posts = data;
           localStorage.setItem("lupatDagatCache", JSON.stringify(posts));
           renderForum();
         }
       } catch (err) {
-        console.warn("Using local/starter posts:", err.message);
+        console.warn("Offline/DNS fallback active:", err.message);
       }
     }
 
@@ -336,7 +327,7 @@
               '<h2 class="post-title">' + escapeHTML(post.title) + '</h2>' +
               '<p class="post-body">' + escapeHTML(post.body) + '</p>' +
               '<div class="comments-box">' +
-                '<div class="comments-header"> ' + comments.length + (comments.length === 1 ? " Comment" : " Comments") + '</div>' +
+                '<div class="comments-header">💬 ' + comments.length + (comments.length === 1 ? " Comment" : " Comments") + '</div>' +
                 '<div class="comment-list">' + commentsHTML + '</div>' +
                 '<form class="reply-form" onsubmit="addComment(event, ' + post.id + ')">' +
                   '<input type="text" name="replyText" placeholder="Comment as ' + escapeHTML(currentUser || "Guest") + '..." required />' +
@@ -377,9 +368,28 @@
       renderForum();
       e.target.reset();
 
-      const db = getSupabaseClient();
-      if (db) {
-        await db.from("forum_posts").insert([{ author: currentUser, category: category, title: title, body: body, votes: 1, comments: [] }]);
+      if (!SUPABASE_KEY.includes("PASTE_YOUR_")) {
+        try {
+          const res = await fetch(REST_ENDPOINT, {
+            method: "POST",
+            headers: supabaseHeaders({ "Prefer": "return=representation" }),
+            body: JSON.stringify({
+              author: currentUser,
+              category: category,
+              title: title,
+              body: body,
+              votes: 1,
+              comments: []
+            })
+          });
+          if (!res.ok) {
+            console.error("Supabase POST failed:", res.status, await res.text());
+          } else {
+            await loadPosts();
+          }
+        } catch (err) {
+          console.error("Supabase POST network error:", err.message);
+        }
       }
     });
 
@@ -401,9 +411,12 @@
       localStorage.setItem("lupatDagatCache", JSON.stringify(posts));
       renderForum();
 
-      const db = getSupabaseClient();
-      if (db) {
-        await db.from("forum_posts").update({ votes: newVotes }).eq("id", id);
+      if (!SUPABASE_KEY.includes("PASTE_YOUR_")) {
+        await fetch(REST_ENDPOINT + "?id=eq." + id, {
+          method: "PATCH",
+          headers: supabaseHeaders(),
+          body: JSON.stringify({ votes: newVotes })
+        }).catch(() => {});
       }
     }
 
@@ -426,9 +439,12 @@
       localStorage.setItem("lupatDagatCache", JSON.stringify(posts));
       renderForum();
 
-      const db = getSupabaseClient();
-      if (db) {
-        await db.from("forum_posts").update({ comments: updatedComments }).eq("id", postId);
+      if (!SUPABASE_KEY.includes("PASTE_YOUR_")) {
+        await fetch(REST_ENDPOINT + "?id=eq." + postId, {
+          method: "PATCH",
+          headers: supabaseHeaders(),
+          body: JSON.stringify({ comments: updatedComments })
+        }).catch(() => {});
       }
     }
 
@@ -446,7 +462,6 @@
       renderForum();
     });
 
-    window.addEventListener("DOMContentLoaded", loadPosts);
     loadPosts();
   </script>
 
