@@ -209,7 +209,8 @@
     // =========================================================
     // 3. LOAD, RENDER, POST, UPVOTE & REPLY
     // =========================================================
-    let posts = [];
+    const cachedPosts = JSON.parse(localStorage.getItem("lupatDagatCache") || "[]");
+    let posts = cachedPosts.length > 0 ? cachedPosts : starterPosts;
     let currentCategory = "All";
     let currentSort = "newest";
     let votedIds = JSON.parse(localStorage.getItem("lupatDagatVotes") || "[]");
