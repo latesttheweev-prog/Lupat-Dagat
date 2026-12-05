@@ -140,12 +140,11 @@
   </footer>
 
   <!-- supabase stuff -->
-  <!-- Supabase JavaScript Library (CDN) -->
-<script src="https://unpkg.com" defer></script>
+  <script src="https://unpkg.com" defer></script>
 
   <script>
     // =========================================================
-    // 1. SIDEBAR TOGGLE & FULL-SCREEN NAME PROMPT (Runs First!)
+    // 1. SIDEBAR TOGGLE & FULL-SCREEN NAME PROMPT
     // =========================================================
     const logoBtn = document.getElementById("logoBtn");
     const sidebar = document.getElementById("sidebar");
@@ -191,26 +190,66 @@
 
     updateUserDisplay();
 
-    // =========================================================
-    // 2. SAFE SUPABASE INITIALIZATION (Paste your 2 keys below)
+        // =========================================================
+    // 2. SUPABASE CONNECTION (Paste your Publishable/Anon key below)
     // =========================================================
     const SUPABASE_URL = "https://vkdovqfegalliqzbiqrx.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_SSLKUTTTNQiLFzJSrpGuOA_TXSZ3_26";
-    let db = null;
 
-    try {
-      if (window.supabase && SUPABASE_URL.startsWith("http")) {
-        db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    function getSupabaseClient() {
+      try {
+        if (window.supabase && SUPABASE_URL.startsWith("http") && !SUPABASE_ANON_KEY.includes("PASTE_YOUR_")) {
+          return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        }
+      } catch (err) {
+        console.error("Supabase init error:", err);
       }
-    } catch (err) {
-      console.error("Supabase init failed:", err);
+      return null;
     }
 
     // =========================================================
-    // 3. LOAD, RENDER, POST, UPVOTE & REPLY
+    // 3. SAMPLE POSTS + INSTANT LOCAL CACHE + CLOUD SYNC
     // =========================================================
+    const starterPosts = [
+      {
+        id: 1001,
+        author: "Ka Mateo (Batangas)",
+        category: "Land Agriculture",
+        title: "Best duck breed for Integrated Rice-Duck Farming (IRDFS)?",
+        body: "We are planning to try IRDFS on a 1-hectare irrigated rice plot this wet season. Should we use native Philippine Mallard ducks (Itik) and how many per hectare works best without trampling young seedlings?",
+        votes: 14,
+        created_at: new Date(Date.now() - 7200000).toISOString(),
+        comments: [
+          { author: "Agronomist_Ana", text: "Native Itik works great! Release them 15–20 days after transplanting so the rice roots are established, around 200–300 ducks per hectare." },
+          { author: "Kuya_Ramon", text: "Make sure to build a simple bamboo shelter at the edge of the paddy for nighttime." }
+        ]
+      },
+      {
+        id: 1002,
+        author: "Ate Marisol (Calatagan)",
+        category: "Aquaculture",
+        title: "Tips for preventing 'ice-ice' disease in Kappaphycus seaweed lines?",
+        body: "During warmer months when water salinity shifts after heavy rains, some of our seaweed branches turn white. How do you adjust line depth to prevent this?",
+        votes: 9,
+        created_at: new Date(Date.now() - 18000000).toISOString(),
+        comments: [
+          { author: "BFAR_Volunteer", text: "Lower your cultivation lines by about 0.5 to 1 meter deeper during hot afternoons or after heavy freshwater runoff so temperature and salinity stay stable." }
+        ]
+      },
+      {
+        id: 1003,
+        author: "J. Santos",
+        category: "Water Efficiency",
+        title: "How much water does System of Rice Intensification (SRI) actually save?",
+        body: "Our barangay irrigation schedule is getting tighter every summer. Has anyone compared SRI intermittent wetting against traditional continuous flooding?",
+        votes: 19,
+        created_at: new Date(Date.now() - 86400000).toISOString(),
+        comments: []
+      }
+    ];
+
     const cachedPosts = JSON.parse(localStorage.getItem("lupatDagatCache") || "[]");
-    let posts = cachedPosts.length > 0 ? cachedPosts : starterPosts;
+    let posts = cachedPosts.length > 0 ? cachedPosts : [...starterPosts];
     let currentCategory = "All";
     let currentSort = "newest";
     let votedIds = JSON.parse(localStorage.getItem("lupatDagatVotes") || "[]");
@@ -222,6 +261,7 @@
     }
 
     function formatTime(isoString) {
+      if (!isoString) return "Recently";
       const date = new Date(isoString);
       return date.toLocaleDateString("en-PH", {
         month: "short",
@@ -232,31 +272,34 @@
     }
 
     async function loadPosts() {
-      const feed = document.getElementById("forumFeed");
-
-      if (!db) {
-        feed.innerHTML = '<div class="empty-state">Supabase is not connected yet. Check SUPABASE_URL and SUPABASE_ANON_KEY in forum.html.</div>';
-        return;
-      }
-
-      feed.innerHTML = '<div class="empty-state">Loading community discussions...</div>';
-
-      const { data, error } = await db
-        .from("forum_posts")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      if (error) {
-        console.error("Supabase load error:", error);
-        feed.innerHTML = '<div class="empty-state">Database Error: ' + escapeHTML(error.message) + '</div>';
-        return;
-      }
-
-      posts = data || [];
       renderForum();
+
+      const db = getSupabaseClient();
+      if (!db) return;
+
+      try {
+        const fetchPromise = db
+          .from("forum_posts")
+          .select("*")
+          .order("created_at", { ascending: false });
+
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("Supabase timeout")), 8000)
+        );
+
+        const { data, error } = await Promise.race([fetchPromise, timeoutPromise]);
+
+        if (!error && data && data.length > 0) {
+          posts = data;
+          localStorage.setItem("lupatDagatCache", JSON.stringify(posts));
+          renderForum();
+        }
+      } catch (err) {
+        console.warn("Using local/starter posts:", err.message);
+      }
     }
 
-    function renderForum() {
+        function renderForum() {
       const feed = document.getElementById("forumFeed");
       let filtered = currentCategory === "All"
         ? [...posts]
@@ -312,38 +355,35 @@
         nameModal.classList.add("show");
         return;
       }
-      if (!db) {
-        alert("Supabase is not connected yet. Check your keys in forum.html.");
-        return;
-      }
 
       const category = document.getElementById("postCategory").value;
       const title = document.getElementById("postTitle").value.trim();
       const body = document.getElementById("postBody").value.trim();
       if (!title || !body) return;
 
-      const submitBtn = e.target.querySelector("button[type='submit']");
-      submitBtn.disabled = true;
-      submitBtn.textContent = "Posting...";
+      const newPost = {
+        id: Date.now(),
+        author: currentUser,
+        category: category,
+        title: title,
+        body: body,
+        votes: 1,
+        created_at: new Date().toISOString(),
+        comments: []
+      };
 
-      const { error } = await db
-        .from("forum_posts")
-        .insert([{ author: currentUser, category: category, title: title, body: body, votes: 1, comments: [] }]);
-
-      submitBtn.disabled = false;
-      submitBtn.textContent = "Post to Forum";
-
-      if (error) {
-        alert("Failed to save post: " + error.message);
-        return;
-      }
-
+      posts.unshift(newPost);
+      localStorage.setItem("lupatDagatCache", JSON.stringify(posts));
+      renderForum();
       e.target.reset();
-      await loadPosts();
+
+      const db = getSupabaseClient();
+      if (db) {
+        await db.from("forum_posts").insert([{ author: currentUser, category: category, title: title, body: body, votes: 1, comments: [] }]);
+      }
     });
 
     async function toggleUpvote(id) {
-      if (!db) return;
       const post = posts.find(p => p.id === id);
       if (!post) return;
 
@@ -358,9 +398,13 @@
       localStorage.setItem("lupatDagatVotes", JSON.stringify(votedIds));
 
       post.votes = newVotes;
+      localStorage.setItem("lupatDagatCache", JSON.stringify(posts));
       renderForum();
 
-      await db.from("forum_posts").update({ votes: newVotes }).eq("id", id);
+      const db = getSupabaseClient();
+      if (db) {
+        await db.from("forum_posts").update({ votes: newVotes }).eq("id", id);
+      }
     }
 
     async function addComment(event, postId) {
@@ -369,7 +413,6 @@
         nameModal.classList.add("show");
         return;
       }
-      if (!db) return;
 
       const form = event.target;
       const text = form.replyText.value.trim();
@@ -379,18 +422,14 @@
       if (!post) return;
 
       const updatedComments = [...(post.comments || []), { author: currentUser, text: text }];
+      post.comments = updatedComments;
+      localStorage.setItem("lupatDagatCache", JSON.stringify(posts));
+      renderForum();
 
-      const { error } = await db
-        .from("forum_posts")
-        .update({ comments: updatedComments })
-        .eq("id", postId);
-
-      if (error) {
-        alert("Failed to send reply: " + error.message);
-        return;
+      const db = getSupabaseClient();
+      if (db) {
+        await db.from("forum_posts").update({ comments: updatedComments }).eq("id", postId);
       }
-
-      await loadPosts();
     }
 
     document.querySelectorAll(".filter-btn").forEach(btn => {
@@ -407,6 +446,7 @@
       renderForum();
     });
 
+    window.addEventListener("DOMContentLoaded", loadPosts);
     loadPosts();
   </script>
 
