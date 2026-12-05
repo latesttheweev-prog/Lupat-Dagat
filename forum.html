@@ -336,7 +336,7 @@
               '<h2 class="post-title">' + escapeHTML(post.title) + '</h2>' +
               '<p class="post-body">' + escapeHTML(post.body) + '</p>' +
               '<div class="comments-box">' +
-                '<div class="comments-header">💬 ' + comments.length + (comments.length === 1 ? " Reply" : " Replies") + '</div>' +
+                '<div class="comments-header"> ' + comments.length + (comments.length === 1 ? " Reply" : " Comments") + '</div>' +
                 '<div class="comment-list">' + commentsHTML + '</div>' +
                 '<form class="reply-form" onsubmit="addComment(event, ' + post.id + ')">' +
                   '<input type="text" name="replyText" placeholder="Reply as ' + escapeHTML(currentUser || "Guest") + '..." required />' +
